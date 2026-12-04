@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import chromadb
 
 VDS_CRITICAL_MAX_V = 100.0
 TEMP_CRITICAL_MAX_C = 85.0
@@ -240,6 +239,8 @@ def query_specs(
         clean_query = query_text.strip()
         if not clean_query:
             return {"ok": True, "query": query_text, "hits": []}
+
+        import chromadb
 
         client = chromadb.PersistentClient(path=str(workdir / "capstone_memory"))
         col = client.get_or_create_collection("iot_specs")

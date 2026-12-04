@@ -20,6 +20,15 @@ except ImportError:
     from tools import TOOL_REGISTRY
 
 DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
+_HTTP_SESSION: requests.Session | None = None
+_ENV_LOADED = False
+
+
+def _get_session() -> requests.Session:
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None:
+        _HTTP_SESSION = requests.Session()
+    return _HTTP_SESSION
 
 
 def _compact_trace_for_llm(trace: list[dict]) -> list[dict]:
@@ -44,7 +53,10 @@ def _compact_trace_for_llm(trace: list[dict]) -> list[dict]:
 
 
 def _llm_decide(goal: str, trace: list[dict], precedents: list[dict]) -> dict:
-    load_dotenv()
+    global _ENV_LOADED
+    if not _ENV_LOADED:
+        load_dotenv()
+        _ENV_LOADED = True
     key = os.environ.get("GROQ_API_KEY", "").strip()
     if not key or key == "gsk_replace_with_your_real_key":
         raise RuntimeError("Missing GROQ_API_KEY; use --mock-llm offline.")
@@ -70,6 +82,7 @@ def _llm_decide(goal: str, trace: list[dict], precedents: list[dict]) -> dict:
     }
     if "qwen" in model.lower():
         payload["reasoning_effort"] = "none"
+    session = _get_session()
     resp = None
     for attempt in range(4):
         req_body = dict(payload)
@@ -78,7 +91,7 @@ def _llm_decide(goal: str, trace: list[dict], precedents: list[dict]) -> dict:
                 {"role": "user", "content": "Return ONLY a valid JSON object starting with '{'. No prose."}
             ]
             req_body["max_tokens"] = 700
-        resp = requests.post(
+        resp = session.post(
             "https://api.groq.com/openai/v1/chat/completions",
             headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
             json=req_body,

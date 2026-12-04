@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from pathlib import Path
 import chromadb
 
@@ -50,19 +51,29 @@ def ingest_directory(
     if not kb_path.is_dir():
         return collection.count()
 
+    existing = collection.get(include=["metadatas"])
+    existing_by_source: dict[str, set[str]] = {}
+    for meta in existing.get("metadatas") or []:
+        if isinstance(meta, dict) and "source" in meta:
+            src = str(meta["source"])
+            existing_by_source.setdefault(src, set()).add(str(meta.get("source_hash", "")))
+
     docs, ids, metas = [], [], []
-    sources: list[str] = []
+    changed_sources: list[str] = []
     for path in sorted(kb_path.glob("*")):
         if path.suffix.lower() not in {".md", ".txt"} or not path.is_file():
             continue
-        sources.append(path.name)
         text = path.read_text(encoding="utf-8")
+        source_hash = hashlib.sha256(f"{chunk_size}:{overlap}:{text}".encode("utf-8")).hexdigest()[:16]
+        if existing_by_source.get(path.name) == {source_hash}:
+            continue
+        changed_sources.append(path.name)
         for idx, chunk in enumerate(chunk_text(text, chunk_size=chunk_size, overlap=overlap)):
             docs.append(chunk)
             ids.append(f"{path.name}::chunk_{idx}")
-            metas.append({"source": path.name, "chunk_index": idx})
+            metas.append({"source": path.name, "chunk_index": idx, "source_hash": source_hash})
 
-    for source in sources:
+    for source in changed_sources:
         collection.delete(where={"source": source})
     if docs:
         collection.upsert(documents=docs, ids=ids, metadatas=metas)
